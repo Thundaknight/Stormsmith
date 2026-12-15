@@ -408,14 +408,19 @@ class DiscordBot {
   }
 
   private channelAllowed(channelId: string): boolean {
-    const allowed = parseIds(this.cfg!.command_channel_ids);
-    return allowed.length === 0 || allowed.includes(channelId);
+    const listed = parseIds(this.cfg!.command_channel_ids);
+    if (listed.length === 0) return true; // no list = any channel
+    // A list whose entries are all switched off therefore blocks everywhere, never "opens up".
+    const off = parseIds(this.cfg!.command_channel_disabled_ids);
+    return listed.includes(channelId) && !off.includes(channelId);
   }
 
   /** Standalone channel restriction for /wowlevel — overrides channelAllowed() for it when set. */
   private wowBotChannelAllowed(channelId: string): boolean {
-    const allowed = parseIds(this.cfg!.wow_bot_channel_ids);
-    return allowed.length === 0 || allowed.includes(channelId);
+    const listed = parseIds(this.cfg!.wow_bot_channel_ids);
+    if (listed.length === 0) return true;
+    const off = parseIds(this.cfg!.wow_bot_channel_disabled_ids);
+    return listed.includes(channelId) && !off.includes(channelId);
   }
 
   private actionAllowed(action: ServerAction): boolean {

@@ -28,41 +28,85 @@ function parseIds(json: string): string[] {
   }
 }
 
-function MultiPicker({ label, hint, options, selected, onChange }: {
+/**
+ * A channel list edited as: [dropdown] [Add] [Remove], with each added channel shown as a chip.
+ * Clicking a chip switches that channel off (it stays in the list, greyed out) and back on; Remove takes the
+ * dropdown's channel out of the list entirely. Without bot-provided options it falls back to a channel-ID box.
+ */
+function ChannelListPicker({ label, hint, options, selected, disabled, onChange }: {
   label: string;
   hint?: string;
   options: IdName[];
   selected: string[];
-  onChange: (ids: string[]) => void;
+  disabled: string[];
+  onChange: (selected: string[], disabled: string[]) => void;
 }) {
-  const toggle = (id: string) =>
-    onChange(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
+  const [pick, setPick] = useState('');
+  const [typed, setTyped] = useState('');
+  const hasOptions = options.length > 0;
+  const choice = hasOptions ? pick : typed.trim();
+  const nameOf = (id: string) => options.find((o) => o.id === id)?.name;
+  const inList = !!choice && selected.includes(choice);
+
+  const add = () => {
+    if (!choice || inList) return;
+    onChange([...selected, choice], disabled);
+    setPick('');
+    setTyped('');
+  };
+  const remove = () => {
+    if (!inList) return;
+    onChange(selected.filter((x) => x !== choice), disabled.filter((x) => x !== choice));
+    setPick('');
+    setTyped('');
+  };
+  const toggleOff = (id: string) =>
+    onChange(selected, disabled.includes(id) ? disabled.filter((x) => x !== id) : [...disabled, id]);
+
   return (
     <div className="picker">
       <div className="picker-label">{label}</div>
       {hint && <div className="hint">{hint}</div>}
-      {options.length === 0 ? (
-        <div className="muted">Connect the bot to load options, or paste IDs below.</div>
+      <div className="channel-add-row">
+        {hasOptions ? (
+          <select value={pick} onChange={(e) => setPick(e.target.value)}>
+            <option value="">— pick a channel —</option>
+            {options.map((o) => (
+              <option key={o.id} value={o.id}>#{o.name}{selected.includes(o.id) ? '  ✓ added' : ''}</option>
+            ))}
+          </select>
+        ) : (
+          <input className="mono" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="Channel ID (connect the bot to pick by name)" />
+        )}
+        <button type="button" className="btn" onClick={add} disabled={!choice || inList}>Add</button>
+        <button type="button" className="btn btn-danger-outline" onClick={remove} disabled={!inList}>Remove</button>
+      </div>
+      {selected.length === 0 ? (
+        <div className="muted">No channels added.</div>
       ) : (
-        <div className="chip-list">
-          {options.map((o) => (
-            <button
-              key={o.id}
-              type="button"
-              className={`chip ${selected.includes(o.id) ? 'chip-on' : ''}`}
-              onClick={() => toggle(o.id)}
-            >
-              {o.name}
-            </button>
-          ))}
-        </div>
+        <>
+          <div className="chip-list">
+            {selected.map((id) => {
+              const off = disabled.includes(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`chip ${off ? 'chip-off' : 'chip-on'}`}
+                  onClick={() => toggleOff(id)}
+                  title={off ? 'Switched off — click to turn back on' : 'Click to switch off temporarily'}
+                >
+                  <span aria-hidden="true">{off ? '○' : '●'}</span> {nameOf(id) ? `#${nameOf(id)}` : id}
+                  {off && <span className="chip-tag">off</span>}
+                </button>
+              );
+            })}
+          </div>
+          {selected.every((id) => disabled.includes(id)) && (
+            <div className="hint hint-warn">Every channel here is switched off, so this blocks the commands everywhere. Switch one on, or remove them all to allow any channel.</div>
+          )}
+        </>
       )}
-      <input
-        className="mono"
-        value={selected.join(', ')}
-        onChange={(e) => onChange(e.target.value.split(',').map((s) => s.trim()).filter(Boolean))}
-        placeholder="Comma-separated IDs"
-      />
     </div>
   );
 }
@@ -84,6 +128,8 @@ export default function DiscordSettings() {
   const [addRoleId, setAddRoleId] = useState('');
   const [commandChannels, setCommandChannels] = useState<string[]>([]);
   const [wowBotChannels, setWowBotChannels] = useState<string[]>([]);
+  const [commandChannelsOff, setCommandChannelsOff] = useState<string[]>([]);
+  const [wowBotChannelsOff, setWowBotChannelsOff] = useState<string[]>([]);
   const [allow, setAllow] = useState({ start: true, stop: true, restart: true, rcon: false, broadcast: true });
   const [rconAllowlist, setRconAllowlist] = useState('');
   const [oauthRedirectUris, setOauthRedirectUris] = useState(''); // one per line
@@ -101,6 +147,8 @@ export default function DiscordSettings() {
     setStatusChannelId(c.status_channel_id);
     setCommandChannels(parseIds(c.command_channel_ids));
     setWowBotChannels(parseIds(c.wow_bot_channel_ids));
+    setCommandChannelsOff(parseIds(c.command_channel_disabled_ids));
+    setWowBotChannelsOff(parseIds(c.wow_bot_channel_disabled_ids));
     setAllow({
       start: !!c.allow_start,
       stop: !!c.allow_stop,
@@ -177,6 +225,8 @@ export default function DiscordSettings() {
         status_channel_id: statusChannelId,
         command_channel_ids: commandChannels,
         wow_bot_channel_ids: wowBotChannels,
+        command_channel_disabled_ids: commandChannelsOff,
+        wow_bot_channel_disabled_ids: wowBotChannelsOff,
         allow_start: allow.start,
         allow_stop: allow.stop,
         allow_restart: allow.restart,
@@ -323,19 +373,21 @@ export default function DiscordSettings() {
 
         <div className="card">
           <h2>Command channels</h2>
-          <MultiPicker
+          <ChannelListPicker
             label="Channels where commands are allowed"
-            hint="Leave empty to allow slash commands in every channel."
-            options={channels} selected={commandChannels} onChange={setCommandChannels}
+            hint="Leave the list empty to allow slash commands in every channel. Click an added channel to switch it off temporarily."
+            options={channels} selected={commandChannels} disabled={commandChannelsOff}
+            onChange={(sel, off) => { setCommandChannels(sel); setCommandChannelsOff(off); }}
           />
         </div>
 
         <div className="card">
           <h2>AI bot command channels</h2>
-          <MultiPicker
+          <ChannelListPicker
             label="Channels where /wowlevel is allowed"
             hint="If set, these channels are the only place these three commands work, regardless of the command channels above — e.g. a bot-admin channel that isn't in the general list. Leave empty to use the command channels restriction above instead."
-            options={channels} selected={wowBotChannels} onChange={setWowBotChannels}
+            options={channels} selected={wowBotChannels} disabled={wowBotChannelsOff}
+            onChange={(sel, off) => { setWowBotChannels(sel); setWowBotChannelsOff(off); }}
           />
         </div>
 
@@ -497,7 +549,7 @@ export default function DiscordSettings() {
         </div>
 
         <div className="btn-row">
-          <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save & restart bot'}</button>
+          <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
         </div>
       </form>
     </div>

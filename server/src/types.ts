@@ -120,6 +120,10 @@ export interface DiscordConfig {
   rcon_role_ids: string; // JSON string[]
   command_channel_ids: string; // JSON string[]; empty = all channels
   wow_bot_channel_ids: string; // JSON string[]; empty = all channels; further restricts /wowlevel
+  // Channels that stay in the lists above but are switched off. A non-empty list with every entry
+  // disabled blocks the commands everywhere; only an empty list means "any channel".
+  command_channel_disabled_ids: string; // JSON string[], subset of command_channel_ids
+  wow_bot_channel_disabled_ids: string; // JSON string[], subset of wow_bot_channel_ids
   allow_start: number;
   allow_stop: number;
   allow_restart: number;

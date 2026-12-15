@@ -45,6 +45,11 @@ router.put('/config', asyncRoute(async (req, res) => {
     redirectValue = v.uris.join('\n');
   }
   const jsonArray = (v: unknown) => JSON.stringify(Array.isArray(v) ? v.map(String) : []);
+  // A disabled channel must still be in its list; drop stale ids so removing a channel also clears its off-switch.
+  const disabledSubset = (list: unknown, disabled: unknown) =>
+    Array.isArray(list) && Array.isArray(disabled)
+      ? JSON.stringify(disabled.map(String).filter((id) => list.map(String).includes(id)))
+      : Array.isArray(list) ? '[]' : undefined;
   const previousChannelId = getDiscordConfig().status_channel_id;
   updateDiscordConfig({
     enabled: b.enabled !== undefined ? (b.enabled ? 1 : 0) : undefined,
@@ -56,6 +61,8 @@ router.put('/config', asyncRoute(async (req, res) => {
     rcon_role_ids: b.rcon_role_ids !== undefined ? jsonArray(b.rcon_role_ids) : undefined,
     command_channel_ids: b.command_channel_ids !== undefined ? jsonArray(b.command_channel_ids) : undefined,
     wow_bot_channel_ids: b.wow_bot_channel_ids !== undefined ? jsonArray(b.wow_bot_channel_ids) : undefined,
+    command_channel_disabled_ids: disabledSubset(b.command_channel_ids, b.command_channel_disabled_ids),
+    wow_bot_channel_disabled_ids: disabledSubset(b.wow_bot_channel_ids, b.wow_bot_channel_disabled_ids),
     allow_start: b.allow_start !== undefined ? (b.allow_start ? 1 : 0) : undefined,
     allow_stop: b.allow_stop !== undefined ? (b.allow_stop ? 1 : 0) : undefined,
     allow_restart: b.allow_restart !== undefined ? (b.allow_restart ? 1 : 0) : undefined,

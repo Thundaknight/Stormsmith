@@ -118,7 +118,9 @@ export function initDb(): void {
       notify_failed_logins INTEGER NOT NULL DEFAULT 1,
       notify_new_players INTEGER NOT NULL DEFAULT 1,
       notify_new_servers INTEGER NOT NULL DEFAULT 1,
-      notify_login_role_id TEXT NOT NULL DEFAULT ''
+      notify_login_role_id TEXT NOT NULL DEFAULT '',
+      command_channel_disabled_ids TEXT NOT NULL DEFAULT '[]',
+      wow_bot_channel_disabled_ids TEXT NOT NULL DEFAULT '[]'
     );
 
     INSERT OR IGNORE INTO discord_config (id) VALUES (1);
@@ -254,6 +256,8 @@ export function initDb(): void {
   addColumnTo('discord_config', 'notify_new_players', 'notify_new_players INTEGER NOT NULL DEFAULT 1');
   addColumnTo('discord_config', 'notify_new_servers', 'notify_new_servers INTEGER NOT NULL DEFAULT 1');
   addColumnTo('discord_config', 'notify_login_role_id', "notify_login_role_id TEXT NOT NULL DEFAULT ''");
+  addColumnTo('discord_config', 'command_channel_disabled_ids', "command_channel_disabled_ids TEXT NOT NULL DEFAULT '[]'");
+  addColumnTo('discord_config', 'wow_bot_channel_disabled_ids', "wow_bot_channel_disabled_ids TEXT NOT NULL DEFAULT '[]'");
   addColumnTo('discord_config', 'wow_bot_channel_ids', "wow_bot_channel_ids TEXT NOT NULL DEFAULT '[]'");
   addColumnTo('server_permissions', 'can_configure', 'can_configure INTEGER NOT NULL DEFAULT 0');
   addColumnTo('discord_role_perms', 'can_create_wow_accounts', 'can_create_wow_accounts INTEGER NOT NULL DEFAULT 0');
@@ -542,6 +546,7 @@ export function updateDiscordConfig(fields: Partial<DiscordConfig>): void {
   const allowed: Array<keyof DiscordConfig> = [
     'enabled', 'bot_token', 'guild_id', 'status_channel_id', 'status_message_id',
     'control_role_ids', 'rcon_role_ids', 'command_channel_ids', 'wow_bot_channel_ids',
+    'command_channel_disabled_ids', 'wow_bot_channel_disabled_ids',
     'allow_start', 'allow_stop', 'allow_restart', 'allow_rcon', 'allow_broadcast',
     'rcon_command_allowlist',
     // oauth_enabled / oauth_client_id / oauth_client_secret are intentionally absent: Discord sign-in

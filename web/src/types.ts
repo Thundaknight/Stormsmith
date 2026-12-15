@@ -262,6 +262,8 @@ export interface DiscordConfigView {
   rcon_role_ids: string;
   command_channel_ids: string;
   wow_bot_channel_ids: string;
+  command_channel_disabled_ids: string;
+  wow_bot_channel_disabled_ids: string;
   allow_start: number;
   allow_stop: number;
   allow_restart: number;
