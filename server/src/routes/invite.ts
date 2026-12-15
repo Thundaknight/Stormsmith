@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { hashPassword, signToken } from '../auth';
+import { isPasswordLoginEnabled } from '../config';
 import { createUser, deleteInviteLink, getInviteLink, setPermissionsForUser } from '../db';
 
 /**
@@ -9,6 +10,15 @@ import { createUser, deleteInviteLink, getInviteLink, setPermissionsForUser } fr
  * Deliberately not mounted under requireAuth.
  */
 const router = Router();
+
+// Invites create password accounts, so they honour the same server-side kill switch as /login.
+router.use((_req, res, next) => {
+  if (!isPasswordLoginEnabled()) {
+    res.status(403).json({ error: 'Password accounts are disabled on this server.' });
+    return;
+  }
+  next();
+});
 
 router.get('/:token', (req, res) => {
   const invite = getInviteLink(req.params.token);

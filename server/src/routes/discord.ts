@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { requireAdmin, requireAuth } from '../auth';
+import { config, discordEnvConfigured } from '../config';
+import { isDiscordOAuthEnabled, parseRedirectUris, validateRedirectUris } from '../discordOAuth';
 import {
   getDiscordConfig, getServerById, listDiscordCommandLog, listDiscordRolePerms, setDiscordRolePerms,
   updateDiscordConfig,
@@ -16,8 +18,12 @@ function maskedConfig() {
     ...cfg,
     bot_token: cfg.bot_token ? '••••••••' : '',
     bot_token_set: !!cfg.bot_token,
-    oauth_client_secret: cfg.oauth_client_secret ? '••••••••' : '',
-    oauth_client_secret_set: !!cfg.oauth_client_secret,
+    // OAuth credentials are environment-only: never echo the DB copies, show the (non-secret) env client ID for reference.
+    oauth_enabled: isDiscordOAuthEnabled(cfg),
+    oauth_redirect_uris: parseRedirectUris(cfg),
+    oauth_client_id: config.discordClientId,
+    oauth_client_secret: '',
+    oauth_env_configured: discordEnvConfigured(),
     bot_running: discordBot.isRunning(),
     bot_error: discordBot.lastError,
   };
@@ -29,6 +35,15 @@ router.get('/config', (_req, res) => {
 
 router.put('/config', asyncRoute(async (req, res) => {
   const b = req.body || {};
+  let redirectValue: string | undefined;
+  if (b.oauth_redirect_uris !== undefined) {
+    const v = validateRedirectUris(b.oauth_redirect_uris);
+    if ('error' in v) {
+      res.status(400).json({ error: v.error });
+      return;
+    }
+    redirectValue = v.uris.join('\n');
+  }
   const jsonArray = (v: unknown) => JSON.stringify(Array.isArray(v) ? v.map(String) : []);
   const previousChannelId = getDiscordConfig().status_channel_id;
   updateDiscordConfig({
@@ -47,14 +62,13 @@ router.put('/config', asyncRoute(async (req, res) => {
     allow_rcon: b.allow_rcon !== undefined ? (b.allow_rcon ? 1 : 0) : undefined,
     allow_broadcast: b.allow_broadcast !== undefined ? (b.allow_broadcast ? 1 : 0) : undefined,
     rcon_command_allowlist: b.rcon_command_allowlist !== undefined ? jsonArray(b.rcon_command_allowlist) : undefined,
-    oauth_enabled: b.oauth_enabled !== undefined ? (b.oauth_enabled ? 1 : 0) : undefined,
-    oauth_client_id: typeof b.oauth_client_id === 'string' ? b.oauth_client_id.trim() : undefined,
-    oauth_client_secret:
-      typeof b.oauth_client_secret === 'string' && !b.oauth_client_secret.includes('•')
-        ? b.oauth_client_secret
-        : undefined,
-    oauth_redirect_uri: typeof b.oauth_redirect_uri === 'string' ? b.oauth_redirect_uri.trim() : undefined,
+    oauth_redirect_uri: redirectValue,
     oauth_restrict_to_guild: b.oauth_restrict_to_guild !== undefined ? (b.oauth_restrict_to_guild ? 1 : 0) : undefined,
+    notify_channel_id: typeof b.notify_channel_id === 'string' ? b.notify_channel_id.trim() : undefined,
+    notify_login_role_id: typeof b.notify_login_role_id === 'string' ? b.notify_login_role_id.trim() : undefined,
+    notify_failed_logins: b.notify_failed_logins !== undefined ? (b.notify_failed_logins ? 1 : 0) : undefined,
+    notify_new_players: b.notify_new_players !== undefined ? (b.notify_new_players ? 1 : 0) : undefined,
+    notify_new_servers: b.notify_new_servers !== undefined ? (b.notify_new_servers ? 1 : 0) : undefined,
   });
   // If the status channel changed, the old status message id no longer applies
   if (typeof b.status_channel_id === 'string' && b.status_channel_id.trim() !== previousChannelId) {
@@ -68,6 +82,12 @@ router.put('/config', asyncRoute(async (req, res) => {
 router.post('/restart', asyncRoute(async (_req, res) => {
   await discordBot.restart();
   res.json({ config: maskedConfig() });
+}));
+
+/** Posts a test message to the saved notification channel so permissions can be verified. */
+router.post('/notifications/test', asyncRoute(async (_req, res) => {
+  const error = await discordBot.sendTestNotification();
+  res.status(error ? 400 : 200).json(error ? { error } : { ok: true });
 }));
 
 /** Roles + text channels of the configured guild, for the settings UI pickers. */

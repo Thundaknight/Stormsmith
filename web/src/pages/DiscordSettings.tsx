@@ -86,11 +86,12 @@ export default function DiscordSettings() {
   const [wowBotChannels, setWowBotChannels] = useState<string[]>([]);
   const [allow, setAllow] = useState({ start: true, stop: true, restart: true, rcon: false, broadcast: true });
   const [rconAllowlist, setRconAllowlist] = useState('');
-  const [oauthEnabled, setOauthEnabled] = useState(false);
-  const [oauthClientId, setOauthClientId] = useState('');
-  const [oauthClientSecret, setOauthClientSecret] = useState('');
-  const [oauthRedirectUri, setOauthRedirectUri] = useState('');
+  const [oauthRedirectUris, setOauthRedirectUris] = useState(''); // one per line
   const [oauthRestrictToGuild, setOauthRestrictToGuild] = useState(true);
+  const [notifyChannelId, setNotifyChannelId] = useState('');
+  const [notifyLoginRoleId, setNotifyLoginRoleId] = useState('');
+  const [notify, setNotify] = useState({ failedLogins: true, newPlayers: true, newServers: true });
+  const [testBusy, setTestBusy] = useState(false);
 
   const applyConfig = useCallback((c: DiscordConfigView) => {
     setCfg(c);
@@ -108,11 +109,11 @@ export default function DiscordSettings() {
       broadcast: !!c.allow_broadcast,
     });
     setRconAllowlist(parseIds(c.rcon_command_allowlist).join('\n'));
-    setOauthEnabled(!!c.oauth_enabled);
-    setOauthClientId(c.oauth_client_id);
-    setOauthClientSecret(c.oauth_client_secret);
-    setOauthRedirectUri(c.oauth_redirect_uri);
+    setOauthRedirectUris(c.oauth_redirect_uris.join('\n'));
     setOauthRestrictToGuild(!!c.oauth_restrict_to_guild);
+    setNotifyChannelId(c.notify_channel_id);
+    setNotifyLoginRoleId(c.notify_login_role_id);
+    setNotify({ failedLogins: !!c.notify_failed_logins, newPlayers: !!c.notify_new_players, newServers: !!c.notify_new_servers });
   }, []);
 
   const loadMeta = useCallback(() => {
@@ -182,11 +183,13 @@ export default function DiscordSettings() {
         allow_rcon: allow.rcon,
         allow_broadcast: allow.broadcast,
         rcon_command_allowlist: rconAllowlist.split('\n').map((s) => s.trim()).filter(Boolean),
-        oauth_enabled: oauthEnabled,
-        oauth_client_id: oauthClientId,
-        oauth_client_secret: oauthClientSecret,
-        oauth_redirect_uri: oauthRedirectUri,
+        oauth_redirect_uris: oauthRedirectUris.split('\n').map((s) => s.trim()).filter(Boolean),
         oauth_restrict_to_guild: oauthRestrictToGuild,
+        notify_channel_id: notifyChannelId,
+        notify_login_role_id: notifyLoginRoleId,
+        notify_failed_logins: notify.failedLogins,
+        notify_new_players: notify.newPlayers,
+        notify_new_servers: notify.newServers,
       });
       applyConfig(r.config);
       setNotice(r.config.bot_running ? '✅ Saved — bot is connected.' : 'Saved.');
@@ -337,47 +340,119 @@ export default function DiscordSettings() {
         </div>
 
         <div className="card">
+          <h2>Notifications</h2>
+          <p className="hint">
+            The bot posts these to one channel. It needs permission to view and send messages (and embed links) there.
+            Save first, then use <em>Send test message</em> to check.
+          </p>
+          <label>
+            Notification channel
+            {channels.length > 0 ? (
+              <select value={notifyChannelId} onChange={(e) => setNotifyChannelId(e.target.value)}>
+                <option value="">— off —</option>
+                {channels.map((c) => <option key={c.id} value={c.id}>#{c.name}</option>)}
+              </select>
+            ) : (
+              <input value={notifyChannelId} onChange={(e) => setNotifyChannelId(e.target.value)} placeholder="Channel ID" className="mono" />
+            )}
+          </label>
+          <label className="checkbox-label">
+            <input type="checkbox" checked={notify.failedLogins} onChange={(e) => setNotify({ ...notify, failedLogins: e.target.checked })} />
+            Failed logins — wrong passwords, lockouts, rejected Discord sign-ins and new sign-ups awaiting approval
+          </label>
+          <label>
+            Role to tag on failed logins
+            {roles.length > 0 ? (
+              <select value={notifyLoginRoleId} onChange={(e) => setNotifyLoginRoleId(e.target.value)}>
+                <option value="">— don't tag anyone —</option>
+                {roles.map((r) => <option key={r.id} value={r.id}>@{r.name}</option>)}
+              </select>
+            ) : (
+              <input value={notifyLoginRoleId} onChange={(e) => setNotifyLoginRoleId(e.target.value)} placeholder="Role ID (connect the bot to pick by name)" className="mono" />
+            )}
+            <span className="hint">
+              Repeated failures from the same source are folded into one updating message, so the role is pinged once
+              per 10 minutes per source (and once per lockout). The role must be mentionable, or the bot needs the
+              “Mention Everyone” permission. New sign-ups never ping.
+            </span>
+          </label>
+          <label className="checkbox-label">
+            <input type="checkbox" checked={notify.newPlayers} onChange={(e) => setNotify({ ...notify, newPlayers: e.target.checked })} />
+            New players — a player name seen on a game server for the first time (games where Stormsmith can read the player list)
+          </label>
+          <label className="checkbox-label">
+            <input type="checkbox" checked={notify.newServers} onChange={(e) => setNotify({ ...notify, newServers: e.target.checked })} />
+            New servers added to Stormsmith
+          </label>
+          <button
+            type="button"
+            className="btn"
+            disabled={testBusy || !cfg.notify_channel_id}
+            onClick={async () => {
+              setTestBusy(true);
+              setError('');
+              try {
+                await api.testDiscordNotification();
+                setNotice('✅ Test message sent.');
+              } catch (err: any) {
+                setError(err.message);
+              } finally {
+                setTestBusy(false);
+              }
+            }}
+          >
+            {testBusy ? 'Sending…' : 'Send test message'}
+          </button>
+        </div>
+
+        <div className="card">
           <h2>Web Login (Discord OAuth)</h2>
           <p className="hint">
             Lets people sign into the Stormsmith web app with their Discord account instead of a manually-created
             login. New sign-ups land on the Users page as pending until you approve them. The only account you
             create manually is the initial admin.
           </p>
-          <label className="checkbox-label">
-            <input type="checkbox" checked={oauthEnabled} onChange={(e) => setOauthEnabled(e.target.checked)} />
-            Enable Discord sign-in
-          </label>
+          {cfg.oauth_env_configured ? (
+            <p className="hint">
+              ✅ Credentials are set in the container environment
+              {cfg.oauth_client_id && <> (Client ID <code>{cfg.oauth_client_id}</code>)</>}.{' '}
+              {cfg.oauth_enabled
+                ? 'Discord sign-in is enabled.'
+                : 'Save at least one Redirect URI below to turn Discord sign-in on.'}
+            </p>
+          ) : (
+            <p className="hint">
+              Discord sign-in is off. Set <code>DISCORD_CLIENT_ID</code> and <code>DISCORD_CLIENT_SECRET</code> (from the
+              application's OAuth2 page) in the container environment and restart — they're no longer stored in or
+              editable from this page, so a compromised admin session can't swap them. Sign-in turns on automatically
+              once they and a Redirect URI are set.
+            </p>
+          )}
           <div className="form-grid">
-            <label>
-              Client ID
-              <input value={oauthClientId} onChange={(e) => setOauthClientId(e.target.value)} placeholder="From the same Discord application's OAuth2 page" />
-            </label>
-            <label>
-              Client secret
-              <input
-                type="password"
-                value={oauthClientSecret}
-                onChange={(e) => setOauthClientSecret(e.target.value)}
-                placeholder={cfg.oauth_client_secret_set ? 'Saved — enter a new secret to replace' : 'From the OAuth2 page'}
-              />
-            </label>
             <label className="span-2">
-              Redirect URI
-              <input
+              Redirect URIs (one per line)
+              <textarea
                 className="mono"
-                value={oauthRedirectUri}
-                onChange={(e) => setOauthRedirectUri(e.target.value)}
-                placeholder="https://your-domain-or-ip:8080/api/auth/discord/callback"
+                rows={3}
+                value={oauthRedirectUris}
+                onChange={(e) => setOauthRedirectUris(e.target.value)}
+                placeholder={'http://192.168.10.35:8080/api/auth/discord/callback\nhttps://stormsmith.example.com/api/auth/discord/callback'}
               />
               <span className="hint">
-                Must exactly match a Redirect URI registered on the application's OAuth2 page in the Discord
-                Developer Portal.{' '}
+                Add one for each address you reach Stormsmith from — e.g. a LAN address and a public domain. Sign-in
+                uses the entry whose address matches the page you're on (the first one if none match), and every
+                entry must also be registered on the application's OAuth2 page in the Discord Developer Portal.
+                Behind a reverse proxy, set <code>TRUST_PROXY</code> so https addresses match.{' '}
                 <button
                   type="button"
                   className="btn btn-small"
-                  onClick={() => setOauthRedirectUri(`${window.location.origin}/api/auth/discord/callback`)}
+                  disabled={oauthRedirectUris.split('\n').some((l) => l.trim() === `${window.location.origin}/api/auth/discord/callback`)}
+                  onClick={() => {
+                    const uri = `${window.location.origin}/api/auth/discord/callback`;
+                    setOauthRedirectUris((v) => (v.trim() ? `${v.trim()}\n${uri}` : uri));
+                  }}
                 >
-                  Use {window.location.origin}
+                  Add {window.location.origin}
                 </button>
               </span>
             </label>
@@ -386,6 +461,10 @@ export default function DiscordSettings() {
             <input type="checkbox" checked={oauthRestrictToGuild} onChange={(e) => setOauthRestrictToGuild(e.target.checked)} />
             Only allow sign-in from members of the guild configured above
           </label>
+          <p className="hint">
+            Applies once a guild is selected. With no guild selected, any Discord user can sign in (they still land
+            as pending until you approve them) — handy for first-time setup.
+          </p>
         </div>
 
         <div className="card">

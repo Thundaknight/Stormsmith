@@ -106,6 +106,11 @@ carry it in parens (e.g. `... (1.0.30)`).
 - **`scheduler.ts`** — scheduled restarts. Each server's next restart is armed once then advanced
   by a fixed period (not recomputed from "now" each tick) so a manual "delay 30 min" stays stable.
   RCON warnings at 30/5/1 min; skipped if the container restarted within the last hour.
+- **`notifier.ts`** + **`discord/notifications.ts`** — an event bus and the poster behind the bot's Notifications
+  setting. The login routes, `monitor.diffPlayers` (new = not in `server_player_seen` before this poll) and server
+  import call `notifier.notify(...)`; `bot.ts` subscribes. The bus exists to avoid a monitor→bot import cycle.
+  Failed logins are grouped per source (10 min, one edited message); lockouts post once per window.
+  Attacker-controlled text must go through `safe()` before it reaches an embed.
 - **`discord/bot.ts`** (largest file, ~800 lines) — discord.js client. Maintains one auto-updating
   status message *per server* (so control buttons sit under their own embed), registers guild slash
   commands, and enforces a two-layer permission model: per-role feature perms + per-command
@@ -126,6 +131,16 @@ carry it in parens (e.g. `... (1.0.30)`).
 
 - Login: username+password, Discord OAuth (`discordOAuth.ts` — new signups land `status='pending'`),
   or a single-use admin invite link. First run: the very first account created becomes admin.
+- **Password kill switch**: `isPasswordLoginEnabled()` in `config.ts` (env `ALLOW_PASSWORD_LOGIN`; unset =
+  off when Discord env creds exist, on otherwise). Enforced server-side in `/login`, `PUT /users/:id` with a
+  password, `POST /users/invites` and the `/invite/*` router; `/setup` is deliberately exempt. Exposed as
+  `passwordLoginEnabled` on `/auth/status`. It must stay env-derived — never read it from the DB, or a
+  compromised admin could flip it.
+- **Discord OAuth credentials are env-only** (`DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET`); the DB columns
+  are legacy and scrubbed at startup. `isDiscordOAuthEnabled(cfg)` = env creds + saved redirect URI. Guild
+  restriction applies only when a guild is set (no guild = any Discord user, still `pending`).
+- `rateLimit.ts` (in-memory limiters; `TRUST_PROXY` controls `req.ip`) and `securityHeaders.ts` (CSP allows
+  Google Fonts because `styles.css` imports it — update both together).
 - Per-server granular perms live in `server_permissions`; admin-only areas (Import, Users, Discord)
   are gated in both the API (`requireAdmin`) and the React router.
 
@@ -147,7 +162,8 @@ carry it in parens (e.g. `... (1.0.30)`).
   a mounted appdata dir on Unraid). No other datastore; the optional AzerothCore MySQL connection
   is read-only reporting, configured per-server.
 - The container needs the **Docker socket mounted** — that's how it controls the other containers.
-- Env vars: `PORT`, `DATA_DIR`, `DOCKER_SOCK`, `DOCKER_HOST`, `JWT_SECRET`, `POLL_INTERVAL_MS`
+- Env vars: `PORT`, `DATA_DIR`, `DOCKER_SOCK`, `DOCKER_HOST`, `JWT_SECRET`, `POLL_INTERVAL_MS`,
+  `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `ALLOW_PASSWORD_LOGIN`, `TRUST_PROXY`, `TOKEN_TTL`
   (see README for defaults).
 - Multi-stage `Dockerfile`: build stage runs `npm run build`; runtime stage installs
   server prod deps only and copies `server/dist` + `web/dist`.

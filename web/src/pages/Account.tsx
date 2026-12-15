@@ -68,11 +68,16 @@ export default function AccountPage() {
             <p>Linked to <strong>{account.discord_username}</strong>.</p>
             <button
               className="btn btn-danger-outline"
-              disabled={busy || !account.has_password}
+              disabled={busy || !account.has_password || !account.password_login_enabled}
               onClick={unlink}
             >
               Unlink Discord
             </button>
+            {account.has_password && !account.password_login_enabled && (
+              <p className="hint">
+                Password sign-in is disabled on this server, so Discord is your only way in and can't be unlinked.
+              </p>
+            )}
             {!account.has_password && (
               <p className="hint">
                 Set a password (ask an admin to reset one for you) before unlinking, so you don't lose access to

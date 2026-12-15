@@ -46,7 +46,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 export const api = {
   // auth
   authStatus: () =>
-    request<{ needsSetup: boolean; discordOAuthEnabled: boolean; version: string }>('GET', '/api/auth/status'),
+    request<{ needsSetup: boolean; discordOAuthEnabled: boolean; passwordLoginEnabled: boolean; version: string }>(
+      'GET', '/api/auth/status'),
   setup: (username: string, password: string) =>
     request<{ token: string; user: User }>('POST', '/api/auth/setup', { username, password }),
   login: (username: string, password: string) =>
@@ -201,6 +202,7 @@ export const api = {
   getDiscordConfig: () => request<{ config: DiscordConfigView }>('GET', '/api/discord/config'),
   updateDiscordConfig: (data: Record<string, unknown>) =>
     request<{ config: DiscordConfigView }>('PUT', '/api/discord/config', data),
+  testDiscordNotification: () => request<{ ok: boolean }>('POST', '/api/discord/notifications/test'),
   restartDiscordBot: () => request<{ config: DiscordConfigView }>('POST', '/api/discord/restart'),
   discordMeta: () =>
     request<{ roles: Array<{ id: string; name: string }>; channels: Array<{ id: string; name: string }> }>(

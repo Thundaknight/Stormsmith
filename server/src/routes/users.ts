@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { Router } from 'express';
 import { hashPassword, requireAdmin, requireAuth } from '../auth';
+import { isPasswordLoginEnabled } from '../config';
 import {
   approveUser, createInviteLink, deleteInviteLink, deleteUser, getUserById, listInviteLinks,
   listPermissionsForUser, listUsers, setPermissionsForUser, updateUser,
@@ -10,6 +11,7 @@ const router = Router();
 router.use(requireAuth, requireAdmin);
 
 const INVITE_TTL_MS = 24 * 60 * 60 * 1000;
+const PASSWORD_DISABLED = 'Password accounts are disabled on this server (ALLOW_PASSWORD_LOGIN).';
 
 /**
  * Lets an admin invite someone who doesn't use Discord: generates a
@@ -19,6 +21,11 @@ const INVITE_TTL_MS = 24 * 60 * 60 * 1000;
  * it's redeemed, whichever comes first.
  */
 router.post('/invites', (req, res) => {
+  // Invites exist solely to create a password account.
+  if (!isPasswordLoginEnabled()) {
+    res.status(403).json({ error: PASSWORD_DISABLED });
+    return;
+  }
   const { role, permissions } = req.body || {};
   if (role !== undefined && role !== 'admin' && role !== 'user') {
     res.status(400).json({ error: "Role must be 'admin' or 'user'" });
@@ -128,9 +135,15 @@ router.put('/:id', (req, res) => {
     res.status(400).json({ error: 'You cannot demote your own account' });
     return;
   }
-  if (password !== undefined && password.length < 8) {
-    res.status(400).json({ error: 'Password must be at least 8 characters' });
-    return;
+  if (password !== undefined) {
+    if (!isPasswordLoginEnabled()) {
+      res.status(403).json({ error: PASSWORD_DISABLED });
+      return;
+    }
+    if (typeof password !== 'string' || password.length < 8) {
+      res.status(400).json({ error: 'Password must be at least 8 characters' });
+      return;
+    }
   }
   updateUser(id, {
     password_hash: password !== undefined ? hashPassword(password) : undefined,

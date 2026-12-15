@@ -1,9 +1,10 @@
 import { EventEmitter } from 'events';
 import { config } from './config';
-import { listServers, logServerActivity, touchPlayersSeen } from './db';
+import { getServerById, listPlayersSeen, listServers, logServerActivity, touchPlayersSeen } from './db';
 import { getStartedAt, getStats, listContainers } from './docker';
 import type { ContainerStats } from './docker';
 import { fetchPlayers, supportsPlayerList } from './games/players';
+import { notifier } from './notifier';
 import type { ServerStatus } from './types';
 
 /** Player lists come from RCON, so poll them less often than container state. */
@@ -165,7 +166,16 @@ class StatusMonitor extends EventEmitter {
     const prev = this.prevPlayers.get(serverId);
     this.prevPlayers.set(serverId, current);
     try {
+      // Names never seen on this server before — read before touchPlayersSeen adds them to the roster.
+      const known = new Set(listPlayersSeen(serverId).map((p) => p.player_name));
+      const newcomers = current.filter((n) => !known.has(n));
       touchPlayersSeen(serverId, current);
+      // Notify only when the roster is established (or this isn't the first poll). A brand-new roster's first
+      // poll just seeds it, so adding a server with 30 people online doesn't announce all of them as new.
+      if (newcomers.length > 0 && (prev || known.size > 0)) {
+        const server = getServerById(serverId);
+        if (server) notifier.notify({ type: 'new_players', serverName: server.name, game: server.game, players: newcomers });
+      }
       if (!prev) return; // first poll for this server this session — seed without events
       const prevSet = new Set(prev);
       const curSet = new Set(current);

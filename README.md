@@ -76,6 +76,11 @@ To build the image yourself instead of pulling from Docker Hub: `docker build -t
 | `DOCKER_HOST` | _(unset)_ | Set to `tcp://ip:2375` to use a remote Docker API instead of the socket |
 | `JWT_SECRET` | _(auto-generated)_ | Override the persisted JWT signing secret |
 | `POLL_INTERVAL_MS` | `5000` | Container status poll interval |
+| `DISCORD_CLIENT_ID` | _(unset)_ | Discord OAuth2 Client ID for web sign-in (see below). Environment-only — not stored in the DB or editable from the UI |
+| `DISCORD_CLIENT_SECRET` | _(unset)_ | Discord OAuth2 Client Secret for web sign-in. Environment-only |
+| `ALLOW_PASSWORD_LOGIN` | _(derived)_ | `true`/`false`. Master switch for username+password sign-in, password resets and invite links, enforced server-side. Unset = **off** when `DISCORD_CLIENT_ID`/`SECRET` are set, **on** otherwise (so installs without Discord aren't locked out). First-run admin setup always works. Set `true` as a break-glass if Discord is down |
+| `TRUST_PROXY` | _(unset)_ | Hops of reverse proxy to trust for the client IP, e.g. `1` behind a single Nginx Proxy Manager / Cloudflare Tunnel. Needed so login rate limits are per-client instead of shared by everyone behind the proxy. `true` is rejected (spoofable) |
+| `TOKEN_TTL` | `7d` | Lifetime of sign-in tokens |
 
 ## Setting up the Discord bot
 
@@ -88,17 +93,36 @@ To build the image yourself instead of pulling from Docker Hub: `docker build -t
    - which **channels** slash commands may be used in,
    - which **commands** are enabled, and an optional **RCON allowlist** (command prefixes) to restrict what `/rcon` may run.
 
+### Notifications
+
+**Discord Bot → Notifications** picks one channel for the bot to post security and activity notices to (the bot needs View Channel, Send Messages and Embed Links there; **Send test message** checks it). Each type has its own switch:
+
+- **Failed logins** — wrong passwords, lockouts, Discord sign-ins rejected for not being in the guild, and new Discord sign-ups awaiting approval. An optional **role** is tagged on failed logins and lockouts (the role must be mentionable, or the bot needs “Mention Everyone”). Repeated failures from one source fold into a single message that updates its attempt count, so the role is pinged once per 10 minutes per source and once per lockout, not once per attempt. Passwords are never included.
+- **New players** — a player name seen on a server for the first time, for games where Stormsmith can read the player list. Adding a server with people already online doesn't announce them.
+- **New servers** — a server imported into Stormsmith, and who added it.
+
 ## Setting up Discord sign-in (web login)
 
 This is separate from the bot above — it lets people log into the Stormsmith *website* with their Discord account, and can use the same Discord application.
 
 1. In that application's **OAuth2** page (left sidebar), copy the **Client ID** and **Client Secret**.
 2. Add a **Redirect** on that same page matching exactly what you'll enter in Stormsmith — e.g. `http://<unraid-ip>:8080/api/auth/discord/callback`.
-3. In the web UI → **Discord Bot** → **Web Login (Discord OAuth)**: paste the Client ID, Client Secret, and Redirect URI (there's a button to fill in the current page's origin for convenience), enable it, and save.
-4. Leave **"Only allow sign-in from members of the guild configured above"** on (the default) to restrict sign-ups to your Discord server's members — this needs the bot connected and a guild ID set above; turn it off to allow any Discord account to sign up.
+3. Add `DISCORD_CLIENT_ID` and `DISCORD_CLIENT_SECRET` to the container's environment and restart. They live only in the environment, so a compromised admin session can't replace them with an attacker's OAuth app. (Upgrading from a version that stored them in the web UI: they're ignored until you set the env vars, then cleared from the database automatically.)
+4. In the web UI → **Discord Bot** → **Web Login (Discord OAuth)**: enter the Redirect URI(s), one per line, and save. You can list several — e.g. a LAN address and a public domain — and sign-in uses the one matching the address you opened Stormsmith from (the first if none match); register each one in the Developer Portal too. There's a button to add the current page's origin. Discord sign-in turns on automatically once the env vars and a Redirect URI are both set. **Set the Redirect URI before you sign out** — with Discord credentials in the environment, password sign-in defaults to off (see below).
+5. **"Only allow sign-in from members of the guild configured above"** is on by default and applies as soon as a guild ID is set (needs the bot connected). With no guild selected — e.g. during first-time setup — any Discord account can sign in, and still lands as pending until you approve it.
 5. Share the login page with your community. When someone signs in with Discord for the first time, an account is created with status **pending** and no permissions; approve it from the **Users** page to let them in, then grant per-server permissions.
 
 The initial admin (from first-run setup) can also link a Discord account to their existing login from the new **Account** page, as a second way to sign in alongside their password.
+
+### Password sign-in kill switch
+
+With Discord credentials in the environment, username+password sign-in is **disabled by default**: `/api/auth/login`, admin password resets and invite links all return 403 server-side, and the login page shows only the Discord button. First-run setup (creating the initial admin) is exempt, and sessions that are already signed in keep working until their token expires (`TOKEN_TTL`, 7 days). If Discord is down, add `ALLOW_PASSWORD_LOGIN=true` to the container and recreate it; remove it again afterwards. Set `ALLOW_PASSWORD_LOGIN=false` to force it off even without Discord (you'd have no way to sign in once your session expires, so link Discord first).
+
+### Built-in hardening
+
+- Failed password logins are throttled (10 per IP and 8 per username per 15 minutes); the public `/wow-account/*` and `/invite/*` routes are throttled per IP. Set `TRUST_PROXY` when running behind a reverse proxy, or every client shares the proxy's IP.
+- Security headers (CSP, `X-Frame-Options`, `nosniff`, `Referrer-Policy: no-referrer`, HSTS over HTTPS).
+- The Discord sign-in token is returned in the URL fragment, so it never reaches proxy or access logs.
 
 ## RCON notes
 

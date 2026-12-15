@@ -14,6 +14,8 @@ import { performAction } from '../docker';
 import { getAzerothBotStatus, hasDbConfig } from '../games/azerothcore';
 import { updateLinkedMods } from '../modInstall';
 import { monitor } from '../monitor';
+import { notifier } from '../notifier';
+import { NotificationPoster } from './notifications';
 import { getPublicIp } from '../publicIp';
 import { sendBroadcast, sendRconCommand } from '../rcon';
 import { delayScheduledRestart, getNextScheduledRestart } from '../scheduler';
@@ -83,10 +85,18 @@ class DiscordBot {
   private updateTimer: NodeJS.Timeout | null = null;
   private updateQueued = false;
   public lastError = '';
+  private notifications = new NotificationPoster(() => this.client, () => this.cfg);
 
   constructor() {
     // Keep the status embed fresh when container states change
     monitor.on('change', () => this.queueStatusUpdate());
+    // Failed logins, new players and new servers are posted to the configured notification channel
+    notifier.on('event', (e) => this.notifications.handle(e));
+  }
+
+  /** Returns '' on success, otherwise a message explaining why the test post failed. */
+  sendTestNotification(): Promise<string> {
+    return this.notifications.sendTest();
   }
 
   isRunning(): boolean {

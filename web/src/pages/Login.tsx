@@ -8,6 +8,7 @@ export default function Login() {
   const { login, setup, loginWithToken } = useAuth();
   const [needsSetup, setNeedsSetup] = useState<boolean | null>(null);
   const [discordEnabled, setDiscordEnabled] = useState(false);
+  const [passwordEnabled, setPasswordEnabled] = useState(true);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -20,12 +21,14 @@ export default function Login() {
       .then((r) => {
         setNeedsSetup(r.needsSetup);
         setDiscordEnabled(r.discordOAuthEnabled);
+        setPasswordEnabled(r.passwordLoginEnabled);
       })
       .catch(() => setNeedsSetup(false));
 
-    // Discord OAuth redirects back here with one of these query params
+    // Discord OAuth redirects back here: the token rides in the URL fragment (never sent to the server or
+    // written to proxy logs); the pending/error notices are plain query params.
     const params = new URLSearchParams(window.location.search);
-    const token = params.get('discordToken');
+    const token = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('discordToken');
     const pending = params.get('discordPending');
     const discordError = params.get('discordError');
     if (token || pending || discordError) {
@@ -61,6 +64,9 @@ export default function Login() {
 
   if (needsSetup === null) return <div className="center-screen">Loading…</div>;
 
+  // First-run setup always needs the form; afterwards the server's kill switch decides (it enforces it too).
+  const showPasswordForm = needsSetup || passwordEnabled;
+
   return (
     <div className="center-screen login-screen">
       <div className="storm-lines" aria-hidden="true" />
@@ -74,34 +80,46 @@ export default function Login() {
         ) : (
           <p className="muted">Sign in to manage your game servers.</p>
         )}
-        <label>
-          Username
-          <input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required />
-        </label>
-        <label>
-          Password
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            minLength={needsSetup ? 8 : undefined}
-          />
-        </label>
-        {needsSetup && (
-          <label>
-            Confirm password
-            <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
-          </label>
+        {showPasswordForm && (
+          <>
+            <label>
+              Username
+              <input value={username} onChange={(e) => setUsername(e.target.value)} autoFocus required />
+            </label>
+            <label>
+              Password
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                minLength={needsSetup ? 8 : undefined}
+              />
+            </label>
+            {needsSetup && (
+              <label>
+                Confirm password
+                <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+              </label>
+            )}
+          </>
         )}
         {notice && <div className="alert alert-ok">{notice}</div>}
         {error && <div className="alert alert-error">{error}</div>}
-        <button className="btn btn-primary" disabled={busy}>
-          {busy ? 'Please wait…' : needsSetup ? 'Create admin account' : 'Sign in'}
-        </button>
+        {showPasswordForm && (
+          <button className="btn btn-primary" disabled={busy}>
+            {busy ? 'Please wait…' : needsSetup ? 'Create admin account' : 'Sign in'}
+          </button>
+        )}
+        {!showPasswordForm && !discordEnabled && (
+          <div className="alert alert-error">
+            No sign-in method is available. The server administrator needs to finish configuring Discord sign-in or enable
+            password sign-in.
+          </div>
+        )}
         {discordEnabled && !needsSetup && (
           <>
-            <div className="login-divider"><span>or</span></div>
+            {showPasswordForm && <div className="login-divider"><span>or</span></div>}
             <button
               type="button"
               className="btn btn-discord"

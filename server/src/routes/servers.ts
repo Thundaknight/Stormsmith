@@ -28,6 +28,7 @@ import { installThunderstoreMod, linkExistingMod } from '../modInstall';
 import { resolveConfigPath, resolveModLayout, resolveValheimPluginsDir, safeModFileName, shArg } from '../modLayout';
 import type { ModLayout } from '../modLayout';
 import { monitor } from '../monitor';
+import { notifier } from '../notifier';
 import { getPublicIp } from '../publicIp';
 import { sendBroadcast, sendRconCommand } from '../rcon';
 import { delayScheduledRestart, getNextScheduledRestart } from '../scheduler';
@@ -171,6 +172,10 @@ router.post('/', requireAdmin, (req, res) => {
     });
     monitor.refresh().catch(() => {});
     discordBot.refreshStatus();
+    notifier.notify({
+      type: 'new_server', serverName: server.name, game: server.game, containerName: server.container_name,
+      addedBy: req.user?.username || 'unknown',
+    });
     res.json({ server: publicServer(server, true) });
   } catch (err: any) {
     if (String(err?.message).includes('UNIQUE')) {

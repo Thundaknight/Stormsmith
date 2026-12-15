@@ -131,6 +131,11 @@ export interface DiscordConfig {
   oauth_client_secret: string;
   oauth_redirect_uri: string;
   oauth_restrict_to_guild: number;
+  notify_channel_id: string;
+  notify_failed_logins: number;
+  notify_new_players: number;
+  notify_new_servers: number;
+  notify_login_role_id: string;
 }
 
 export interface UnifiConfig {

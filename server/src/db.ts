@@ -113,7 +113,12 @@ export function initDb(): void {
       oauth_client_id TEXT NOT NULL DEFAULT '',
       oauth_client_secret TEXT NOT NULL DEFAULT '',
       oauth_redirect_uri TEXT NOT NULL DEFAULT '',
-      oauth_restrict_to_guild INTEGER NOT NULL DEFAULT 1
+      oauth_restrict_to_guild INTEGER NOT NULL DEFAULT 1,
+      notify_channel_id TEXT NOT NULL DEFAULT '',
+      notify_failed_logins INTEGER NOT NULL DEFAULT 1,
+      notify_new_players INTEGER NOT NULL DEFAULT 1,
+      notify_new_servers INTEGER NOT NULL DEFAULT 1,
+      notify_login_role_id TEXT NOT NULL DEFAULT ''
     );
 
     INSERT OR IGNORE INTO discord_config (id) VALUES (1);
@@ -244,6 +249,11 @@ export function initDb(): void {
   addColumnTo('discord_config', 'oauth_client_secret', "oauth_client_secret TEXT NOT NULL DEFAULT ''");
   addColumnTo('discord_config', 'oauth_redirect_uri', "oauth_redirect_uri TEXT NOT NULL DEFAULT ''");
   addColumnTo('discord_config', 'oauth_restrict_to_guild', 'oauth_restrict_to_guild INTEGER NOT NULL DEFAULT 1');
+  addColumnTo('discord_config', 'notify_channel_id', "notify_channel_id TEXT NOT NULL DEFAULT ''");
+  addColumnTo('discord_config', 'notify_failed_logins', 'notify_failed_logins INTEGER NOT NULL DEFAULT 1');
+  addColumnTo('discord_config', 'notify_new_players', 'notify_new_players INTEGER NOT NULL DEFAULT 1');
+  addColumnTo('discord_config', 'notify_new_servers', 'notify_new_servers INTEGER NOT NULL DEFAULT 1');
+  addColumnTo('discord_config', 'notify_login_role_id', "notify_login_role_id TEXT NOT NULL DEFAULT ''");
   addColumnTo('discord_config', 'wow_bot_channel_ids', "wow_bot_channel_ids TEXT NOT NULL DEFAULT '[]'");
   addColumnTo('server_permissions', 'can_configure', 'can_configure INTEGER NOT NULL DEFAULT 0');
   addColumnTo('discord_role_perms', 'can_create_wow_accounts', 'can_create_wow_accounts INTEGER NOT NULL DEFAULT 0');
@@ -534,12 +544,26 @@ export function updateDiscordConfig(fields: Partial<DiscordConfig>): void {
     'control_role_ids', 'rcon_role_ids', 'command_channel_ids', 'wow_bot_channel_ids',
     'allow_start', 'allow_stop', 'allow_restart', 'allow_rcon', 'allow_broadcast',
     'rcon_command_allowlist',
-    'oauth_enabled', 'oauth_client_id', 'oauth_client_secret', 'oauth_redirect_uri', 'oauth_restrict_to_guild',
+    // oauth_enabled / oauth_client_id / oauth_client_secret are intentionally absent: Discord sign-in
+    // credentials come from the environment now (see discordOAuth.ts) and can't be written via the API.
+    'oauth_redirect_uri', 'oauth_restrict_to_guild',
+    'notify_channel_id', 'notify_failed_logins', 'notify_new_players', 'notify_new_servers', 'notify_login_role_id',
   ];
   const keys = allowed.filter((k) => fields[k] !== undefined);
   if (keys.length === 0) return;
   const sets = keys.map((k) => `${k} = ?`).join(', ');
   db.prepare(`UPDATE discord_config SET ${sets} WHERE id = 1`).run(...keys.map((k) => fields[k]));
+}
+
+/** True if a pre-env-migration install still has OAuth credentials stored in the database. */
+export function hasStoredOAuthCredentials(): boolean {
+  const c = getDiscordConfig();
+  return !!(c.oauth_client_id || c.oauth_client_secret);
+}
+
+/** Blanks legacy OAuth credentials in the database once they've been supplied via the environment. */
+export function scrubStoredOAuthCredentials(): void {
+  db.prepare("UPDATE discord_config SET oauth_client_id = '', oauth_client_secret = '', oauth_enabled = 0 WHERE id = 1").run();
 }
 
 // ---- Discord command log (audit trail for sensitive bot commands) ----

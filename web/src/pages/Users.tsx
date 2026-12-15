@@ -63,6 +63,7 @@ export default function Users() {
   const [users, setUsers] = useState<User[]>([]);
   const [servers, setServers] = useState<GameServer[]>([]);
   const [invites, setInvites] = useState<InviteLink[]>([]);
+  const [passwordLogin, setPasswordLogin] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -94,6 +95,9 @@ export default function Users() {
   }, []);
 
   useEffect(load, [load]);
+  useEffect(() => {
+    api.authStatus().then((r) => setPasswordLogin(r.passwordLoginEnabled)).catch(() => {});
+  }, []);
 
   const pending = users.filter((u) => u.status === 'pending');
   const active = users.filter((u) => u.status !== 'pending');
@@ -254,10 +258,17 @@ export default function Users() {
         <h2>How people get an account</h2>
         <p className="muted">
           The only manually-created account is the initial admin. Everyone else either signs up with Discord and
-          lands below awaiting your approval, or gets an invite link below — no Discord required.
+          lands below awaiting your approval{passwordLogin ? ', or gets an invite link below — no Discord required' : ''}.
         </p>
+        {!passwordLogin && (
+          <p className="hint">
+            Password sign-in is disabled on this server (set <code>ALLOW_PASSWORD_LOGIN=true</code> in the container
+            environment to re-enable invite links and password resets).
+          </p>
+        )}
       </div>
 
+      {passwordLogin && (
       <div className="card">
         <h2>Invite links</h2>
         <p className="muted">
@@ -285,6 +296,7 @@ export default function Users() {
           </table>
         )}
       </div>
+      )}
 
       {pending.length > 0 && (
         <div className="card">
@@ -330,7 +342,9 @@ export default function Users() {
                       {u.role === 'admin' ? 'Make user' : 'Make admin'}
                     </button>
                   )}
-                  <button className="btn btn-small" onClick={() => resetPassword(u)}>Reset password</button>
+                  {passwordLogin && (
+                    <button className="btn btn-small" onClick={() => resetPassword(u)}>Reset password</button>
+                  )}
                   {u.id !== me?.id && (
                     <button className="btn btn-small btn-danger-outline" onClick={() => remove(u)}>Delete</button>
                   )}

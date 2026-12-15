@@ -17,6 +17,7 @@ export interface Account {
   role: Role;
   discord_username: string;
   has_password: boolean;
+  password_login_enabled: boolean;
 }
 
 export type ContainerState =
@@ -267,12 +268,18 @@ export interface DiscordConfigView {
   allow_rcon: number;
   allow_broadcast: number;
   rcon_command_allowlist: string;
-  oauth_enabled: number;
+  /** Derived server-side: env credentials present and a redirect URI saved. Not editable from the UI. */
+  oauth_enabled: boolean;
+  /** Read-only, from DISCORD_CLIENT_ID. */
   oauth_client_id: string;
-  oauth_client_secret: string;
-  oauth_client_secret_set: boolean;
-  oauth_redirect_uri: string;
+  oauth_env_configured: boolean;
+  oauth_redirect_uris: string[];
   oauth_restrict_to_guild: number;
+  notify_channel_id: string;
+  notify_failed_logins: number;
+  notify_new_players: number;
+  notify_new_servers: number;
+  notify_login_role_id: string;
 }
 
 export type ServerAction = 'start' | 'stop' | 'restart' | 'pause' | 'unpause';

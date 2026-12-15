@@ -18,8 +18,15 @@ export function hashPassword(password: string): string {
   return bcrypt.hashSync(password, 10);
 }
 
-export function verifyPassword(password: string, hash: string): boolean {
-  return bcrypt.compareSync(password, hash);
+/** Async so a burst of login attempts doesn't block the event loop (bcrypt at cost 10 is ~70ms of CPU each). */
+export function verifyPassword(password: string, hash: string): Promise<boolean> {
+  return bcrypt.compare(password, hash);
+}
+
+// Compared against when the username doesn't exist, so unknown and known users take the same time to reject.
+const DUMMY_HASH = bcrypt.hashSync('stormsmith-timing-equalizer', 10);
+export function verifyPasswordDummy(password: string): Promise<boolean> {
+  return bcrypt.compare(password, DUMMY_HASH);
 }
 
 export function signToken(user: User): string {
