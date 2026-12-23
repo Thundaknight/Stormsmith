@@ -2,6 +2,7 @@ import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { useAuth } from './auth';
 import Layout from './components/Layout';
 import Account from './pages/Account';
+import ApiTokens from './pages/ApiTokens';
 import Dashboard from './pages/Dashboard';
 import DiscordSettings from './pages/DiscordSettings';
 import ImportServer from './pages/ImportServer';
@@ -57,6 +58,7 @@ export default function App() {
             <Route path="/users" element={<Users />} />
             <Route path="/discord" element={<DiscordSettings />} />
             <Route path="/unifi" element={<UnifiSettings />} />
+            <Route path="/tokens" element={<ApiTokens />} />
             <Route path="/logs" element={<Logs />} />
           </>
         )}

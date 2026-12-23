@@ -15,6 +15,7 @@ Stormsmith is a self-hosted web dashboard for running game servers as Docker con
 - Automatic UniFi port forwarding: a server's port-forward rules close while it's stopped or paused, and reopen when it starts — restarts never close them
 - A full Palworld settings editor and dedicated AzerothCore player-account and bot-management tooling
 - Per-server activity logs — an admin-only Logs tab on every server showing who ran what command, every broadcast/action/config change, and a roster of everyone who has connected with their last-seen time
+- A read-only status API for dashboards and other programs, with tokens limited to the servers you choose
 - An admin-only Logs page auditing sensitive Discord bot commands, and a version footer to confirm what's actually deployed
 
 See below for the full detail on each feature.
@@ -210,6 +211,36 @@ Only admins can configure the console or map rules to servers, regardless of per
 Tested against UniFi OS consoles (UDM, UDM-Pro, UDR, UCG, Cloud Key Gen2+).
 
 The Stormsmith version is shown at the bottom of the sidebar (and on the login page) — useful for confirming a deployed container is actually running the version you expect, e.g. after pulling a new image.
+
+## Status API
+
+Other programs, such as a wall display or a home dashboard, can read server status over HTTP without a Stormsmith sign-in. The API only reads: a token can't start, stop, or change anything, and responses never contain passwords, player names, or your public address.
+
+**Tokens** — an admin creates them in the web UI → **API Tokens**. Each one sees either every server (including ones you import later) or only the servers you pick. You can rename a token or change its servers at any time without changing its secret. The secret is shown once, when it is created; Stormsmith keeps only a hash of it. **New secret** replaces a lost or leaked one.
+
+```sh
+curl -H "Authorization: Bearer ssk_..." http://<unraid-ip>:8080/api/v1/servers
+```
+
+| Request | Returns |
+| --- | --- |
+| `GET /api/v1/servers` | `{ version, servers: [...] }`, sorted by name |
+| `GET /api/v1/servers/:id` | `{ server: {...} }`, or 404 if the token can't see it |
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `name`, `game`, `container` | Which server it is |
+| `state` | Docker's container state (`running`, `exited`, `paused`, …), or `not_found` |
+| `online` | `true` while the container is running |
+| `startedAt`, `nextRestartAt` | Times in ISO format, or `null` |
+| `port` | The game port, or `null` if none is set |
+| `portState` | `open`, `closed`, `no_rule`, or `unknown` — see below |
+| `playerCount` | Players connected, or `null` if Stormsmith can't tell for this game |
+| `cpuPercent`, `memUsageBytes`, `memLimitBytes` | Container usage, or `null` while stopped |
+
+`portState` is what your UniFi console says about the server's port-forward rules: `open` when they are all enabled, `closed` when one is disabled, `no_rule` when there isn't one. A server with no mapped rules is matched by its game port. It reads `unknown` when the UniFi integration is off, has no rules mapped to any server, or can't reach the console. It says nothing about whether the port answers from the internet.
+
+A wrong token gets 401, and repeated wrong tokens from one address get 429. While Stormsmith is starting or can't reach Docker the API answers 503 rather than reporting servers as stopped.
 
 ## Development
 

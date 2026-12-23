@@ -159,6 +159,16 @@ export interface UnifiRuleMapping {
   rule_name: string;
 }
 
+export interface ApiToken {
+  id: number;
+  name: string;
+  token_hash: string; // SHA-256 of the secret; the secret itself is never stored
+  token_hint: string; // first characters, so an admin can tell tokens apart
+  all_servers: number; // 1 = every server, including ones imported later
+  last_used_at: number | null;
+  created_at: string;
+}
+
 export interface ModLink {
   id: number;
   server_id: number;

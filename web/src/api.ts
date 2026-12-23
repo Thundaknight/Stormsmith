@@ -1,5 +1,5 @@
 import type {
-  Account, BepInExSection, ContainerSummary, CustomField, DiscordConfigView, DiscordLogEntry, DiscordRolePerm,
+  Account, ApiTokenFields, ApiTokenView, BepInExSection, ContainerSummary, CustomField, DiscordConfigView, DiscordLogEntry, DiscordRolePerm,
   GameServer, InviteLink, ModEntry, Permission, RosterPlayer, ServerAction, ServerActivityEntry, UnifiConfigView,
   UnifiRule, User, WowAccount, WowAccountLink, WowCharacter,
 } from './types';
@@ -219,4 +219,14 @@ export const api = {
   testUnifi: () =>
     request<{ ok: boolean; error?: string; rules: UnifiRule[]; config: UnifiConfigView }>('POST', '/api/unifi/test'),
   unifiRules: () => request<{ rules: UnifiRule[]; enabled: boolean }>('GET', '/api/unifi/rules'),
+
+  // API tokens
+  listApiTokens: () => request<{ tokens: ApiTokenView[] }>('GET', '/api/tokens'),
+  createApiToken: (fields: ApiTokenFields) =>
+    request<{ token: ApiTokenView; secret: string }>('POST', '/api/tokens', fields),
+  updateApiToken: (id: number, fields: ApiTokenFields) =>
+    request<{ token: ApiTokenView }>('PUT', `/api/tokens/${id}`, fields),
+  regenerateApiToken: (id: number) =>
+    request<{ token: ApiTokenView; secret: string }>('POST', `/api/tokens/${id}/regenerate`),
+  deleteApiToken: (id: number) => request<{ ok: boolean }>('DELETE', `/api/tokens/${id}`),
 };

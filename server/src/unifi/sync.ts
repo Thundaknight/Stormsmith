@@ -1,9 +1,10 @@
-import { getUnifiConfig, listAllUnifiRules, remapUnifiRuleId, renameUnifiRule } from '../db';
+import { getUnifiConfig, listAllUnifiRules, listUnifiRules, remapUnifiRuleId, renameUnifiRule } from '../db';
 import { monitor } from '../monitor';
-import type { ContainerState, UnifiConfig } from '../types';
+import type { ContainerState, GameServer, UnifiConfig } from '../types';
 import { UnifiClient } from './client';
 import type { PortForwardRule } from './client';
-import { desiredRuleState, trackOffSince } from './policy';
+import { desiredRuleState, portState, trackOffSince } from './policy';
+import type { PortState } from './policy';
 
 /**
  * Keeps UniFi port-forward rules in step with container state: a mapped rule is
@@ -29,6 +30,8 @@ const DEBOUNCE_MS = 2000;
  * the UniFi console produces no event at all — so also sweep on a timer.
  */
 const SWEEP_MS = 60_000;
+/** Rules older than this (a few missed sweeps) say nothing about whether a port is open now. */
+const RULES_MAX_AGE_MS = 200_000;
 
 export interface AnnotatedRule {
   id: string;
@@ -51,6 +54,8 @@ class UnifiSync {
   private offSince = new Map<number, number>();
   /** serverId -> human-readable problem with its mapping, surfaced on the server's settings tab. */
   private warnings = new Map<number, string>();
+  /** The rules as last read from the console, so status reads never have to wait on the console. */
+  private lastRules: { at: number; rules: PortForwardRule[] } | null = null;
 
   public lastError = '';
   public lastSyncAt: number | null = null;
@@ -80,6 +85,7 @@ class UnifiSync {
     this.timer = null;
     this.client = null;
     this.connected = false;
+    this.lastRules = null;
   }
 
   restart(): void {
@@ -95,6 +101,12 @@ class UnifiSync {
     return this.warnings.get(serverId) || '';
   }
 
+  /** Whether this server's port is open on UniFi, going by the rules last read. Never makes a request. */
+  portStateFor(server: GameServer): PortState {
+    if (!this.lastRules || Date.now() - this.lastRules.at > RULES_MAX_AGE_MS) return 'unknown';
+    return portState(this.lastRules.rules, listUnifiRules(server.id), server.game_port);
+  }
+
   private queueReconcile(): void {
     if (!this.client || this.queued) return;
     this.queued = true;
@@ -108,6 +120,7 @@ class UnifiSync {
   async listRules(): Promise<AnnotatedRule[]> {
     if (!this.client) throw new Error('The UniFi integration is not enabled');
     const rules = await this.client.listPortForwards();
+    this.lastRules = { at: Date.now(), rules };
     const byRule = new Map<string, number[]>();
     for (const m of listAllUnifiRules()) {
       const ids = byRule.get(m.rule_id) || [];
@@ -164,6 +177,7 @@ class UnifiSync {
 
       const rules = await client.listPortForwards();
       this.connected = true;
+      this.lastRules = { at: Date.now(), rules };
       const byId = new Map(rules.map((r) => [r._id, r]));
       const byName = new Map(rules.filter((r) => r.name).map((r) => [r.name.toLowerCase(), r]));
 
@@ -194,6 +208,7 @@ class UnifiSync {
         if (desired === null || desired === rule.enabled) continue;
         try {
           await client.setPortForwardEnabled(rule._id, desired);
+          rule.enabled = desired; // keep lastRules true without another fetch
           console.log(`[unifi] ${desired ? 'enabled' : 'disabled'} port forward '${rule.name || rule._id}'`);
         } catch (err: any) {
           // One unwritable rule must not strand every other server's ports, so note it and

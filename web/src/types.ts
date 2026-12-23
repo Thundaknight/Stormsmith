@@ -109,6 +109,19 @@ export interface RosterPlayer {
   firstSeen: string | null;
 }
 
+export interface ApiTokenFields {
+  name: string;
+  allServers: boolean;
+  serverIds: number[];
+}
+
+export interface ApiTokenView extends ApiTokenFields {
+  id: number;
+  hint: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
 export interface UnifiRule {
   id: string;
   name: string;
