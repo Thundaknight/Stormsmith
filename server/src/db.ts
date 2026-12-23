@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3';
 import { config } from './config';
 import type {
-  ActivityKind, ActivitySource, CustomField, DiscordCommandLogEntry, DiscordConfig, DiscordRolePerm, GameServer,
+  ActivityKind, ActivitySource, ApiToken, CustomField, DiscordCommandLogEntry, DiscordConfig, DiscordRolePerm, GameServer,
   InviteLink, ModLink, PlayerSeen, ServerActivityEntry, ServerPermission, UnifiConfig, UnifiRuleMapping, User,
   WowAccountLink,
 } from './types';
@@ -208,6 +208,22 @@ export function initDb(): void {
       installed_version TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL DEFAULT (datetime('now')),
       UNIQUE (server_id, file_name)
+    );
+
+    CREATE TABLE IF NOT EXISTS api_tokens (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      token_hash TEXT NOT NULL UNIQUE,
+      token_hint TEXT NOT NULL DEFAULT '',
+      all_servers INTEGER NOT NULL DEFAULT 0,
+      last_used_at INTEGER,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS api_token_servers (
+      token_id INTEGER NOT NULL REFERENCES api_tokens(id) ON DELETE CASCADE,
+      server_id INTEGER NOT NULL REFERENCES servers(id) ON DELETE CASCADE,
+      PRIMARY KEY (token_id, server_id)
     );
   `);
 
@@ -829,4 +845,67 @@ export function upsertModLink(link: {
 
 export function deleteModLink(serverId: number, fileName: string): void {
   db.prepare('DELETE FROM server_mod_links WHERE server_id = ? AND file_name = ?').run(serverId, fileName);
+}
+
+// ---- API tokens (read-only access for other programs) ----
+
+export function listApiTokens(): ApiToken[] {
+  return db.prepare('SELECT * FROM api_tokens ORDER BY name, id').all() as ApiToken[];
+}
+
+export function getApiToken(id: number): ApiToken | undefined {
+  return db.prepare('SELECT * FROM api_tokens WHERE id = ?').get(id) as ApiToken | undefined;
+}
+
+export function findApiTokenByHash(hash: string): ApiToken | undefined {
+  return db.prepare('SELECT * FROM api_tokens WHERE token_hash = ?').get(hash) as ApiToken | undefined;
+}
+
+export function listApiTokenServers(tokenId: number): number[] {
+  return db.prepare('SELECT server_id FROM api_token_servers WHERE token_id = ?').pluck().all(tokenId) as number[];
+}
+
+interface ApiTokenFields {
+  name: string;
+  allServers: boolean;
+  /** Kept even while allServers is on, so switching back restores the earlier choice. */
+  serverIds: number[];
+}
+
+function setApiTokenServers(tokenId: number, serverIds: number[]): void {
+  db.prepare('DELETE FROM api_token_servers WHERE token_id = ?').run(tokenId);
+  const ins = db.prepare('INSERT INTO api_token_servers (token_id, server_id) VALUES (?, ?)');
+  for (const id of serverIds) ins.run(tokenId, id);
+}
+
+export function createApiToken(t: ApiTokenFields & { hash: string; hint: string }): ApiToken {
+  return db.transaction(() => {
+    const info = db
+      .prepare('INSERT INTO api_tokens (name, token_hash, token_hint, all_servers) VALUES (?, ?, ?, ?)')
+      .run(t.name, t.hash, t.hint, t.allServers ? 1 : 0);
+    const id = Number(info.lastInsertRowid);
+    setApiTokenServers(id, t.serverIds);
+    return getApiToken(id)!;
+  })();
+}
+
+export function updateApiToken(id: number, t: ApiTokenFields): void {
+  db.transaction(() => {
+    db.prepare('UPDATE api_tokens SET name = ?, all_servers = ? WHERE id = ?').run(t.name, t.allServers ? 1 : 0, id);
+    setApiTokenServers(id, t.serverIds);
+  })();
+}
+
+export function replaceApiTokenSecret(id: number, hash: string, hint: string): void {
+  db.prepare('UPDATE api_tokens SET token_hash = ?, token_hint = ?, last_used_at = NULL WHERE id = ?').run(hash, hint, id);
+}
+
+/** Written at most once a minute per token, so a client that polls doesn't cause a write per request. */
+export function touchApiToken(id: number): void {
+  const now = Date.now();
+  db.prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ? AND COALESCE(last_used_at, 0) < ?').run(now, id, now - 60_000);
+}
+
+export function deleteApiToken(id: number): void {
+  db.prepare('DELETE FROM api_tokens WHERE id = ?').run(id);
 }

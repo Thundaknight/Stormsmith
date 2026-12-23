@@ -103,6 +103,11 @@ carry it in parens (e.g. `... (1.0.30)`).
   enabling is immediate — that asymmetry, not any special case, is why a container restart
   never closes a port. It never runs inside a request, so an unreachable console can't delay
   or fail a container action, and an error leaves rules untouched rather than assuming closed.
+  Every fetch also keeps its rules, so `portStateFor()` can answer the status API without a request.
+- **`apiTokens.ts`** + **`routes/tokens.ts`** + **`routes/v1.ts`** — the read-only status API. Admins manage tokens at
+  `/api/tokens`; other programs call `/api/v1/*` with one. Only a SHA-256 hash is stored. A token sees all servers or
+  the ones in `api_token_servers`. API tokens and sign-in JWTs are not interchangeable. `apiServer()` in `v1.ts` lists
+  every field by hand — never build it from `publicServer()` or a DB row, and never add secrets or player names.
 - **`scheduler.ts`** — scheduled restarts. Each server's next restart is armed once then advanced
   by a fixed period (not recomputed from "now" each tick) so a manual "delay 30 min" stays stable.
   RCON warnings at 30/5/1 min; skipped if the container restarted within the last hour.
@@ -141,7 +146,7 @@ carry it in parens (e.g. `... (1.0.30)`).
   restriction applies only when a guild is set (no guild = any Discord user, still `pending`).
 - `rateLimit.ts` (in-memory limiters; `TRUST_PROXY` controls `req.ip`) and `securityHeaders.ts` (CSP allows
   Google Fonts because `styles.css` imports it — update both together).
-- Per-server granular perms live in `server_permissions`; admin-only areas (Import, Users, Discord)
+- Per-server granular perms live in `server_permissions`; admin-only areas (Import, Users, Discord, API Tokens)
   are gated in both the API (`requireAdmin`) and the React router.
 
 ### Frontend (`web/src`), React 18 + Vite + react-router

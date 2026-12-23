@@ -60,3 +60,47 @@ export function desiredRuleState(
   const newestOff = Math.max(...known.map((id) => offSince.get(id) ?? now));
   return now - newestOff >= graceMs ? false : null;
 }
+
+export type PortState = 'open' | 'closed' | 'no_rule' | 'unknown';
+
+interface RuleView {
+  _id: string;
+  name: string;
+  enabled: boolean;
+  dst_port?: string;
+}
+
+/** Whether a UniFi port field ("7777", "2456-2458" or "7777,8888") covers a port. */
+export function coversPort(dstPort: string | undefined, port: number): boolean {
+  return String(dstPort ?? '')
+    .split(',')
+    .some((part) => {
+      const [lo, hi = lo] = part.split('-').map((p) => parseInt(p, 10));
+      return lo <= port && port <= hi;
+    });
+}
+
+/**
+ * Whether a server's port is open on UniFi, going by the console's own rules.
+ *
+ * Mapped rules decide when there are any, and all of them have to be on. A server without a
+ * mapping falls back to whichever rule covers its game port.
+ */
+export function portState(
+  rules: RuleView[],
+  mapped: Array<{ rule_id: string; rule_name: string }>,
+  gamePort: number
+): PortState {
+  if (mapped.length > 0) {
+    const found = mapped.map(
+      (m) => rules.find((r) => r._id === m.rule_id)
+        ?? rules.find((r) => !!m.rule_name && r.name?.toLowerCase() === m.rule_name.toLowerCase())
+    );
+    if (found.every((r) => !r)) return 'no_rule';
+    return found.every((r) => r?.enabled) ? 'open' : 'closed';
+  }
+  if (!gamePort) return 'unknown';
+  const covering = rules.filter((r) => coversPort(r.dst_port, gamePort));
+  if (covering.length === 0) return 'no_rule';
+  return covering.some((r) => r.enabled) ? 'open' : 'closed';
+}

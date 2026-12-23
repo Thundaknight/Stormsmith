@@ -20,6 +20,7 @@ export default function Layout({ children }: { children: ReactNode }) {
               <NavLink to="/users">Users</NavLink>
               <NavLink to="/discord">Discord Bot</NavLink>
               <NavLink to="/unifi">Port Forwarding</NavLink>
+              <NavLink to="/tokens">API Tokens</NavLink>
               <NavLink to="/logs">Logs</NavLink>
             </>
           )}

@@ -21,6 +21,8 @@ import serverRoutes from './routes/servers';
 import userRoutes from './routes/users';
 import discordRoutes from './routes/discord';
 import unifiRoutes from './routes/unifi';
+import tokenRoutes from './routes/tokens';
+import v1Routes from './routes/v1';
 import wowAccountRoutes from './routes/wowAccount';
 import inviteRoutes from './routes/invite';
 
@@ -64,6 +66,8 @@ app.use('/api/servers', serverRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/discord', discordRoutes);
 app.use('/api/unifi', unifiRoutes);
+app.use('/api/tokens', tokenRoutes);
+app.use('/api/v1', v1Routes);
 // Public, token-authenticated routes: throttle per IP so tokens/invites can't be guessed or hammered.
 const publicLimiter = limitByIp(60, 15 * 60_000);
 app.use('/api/wow-account', publicLimiter, wowAccountRoutes);
